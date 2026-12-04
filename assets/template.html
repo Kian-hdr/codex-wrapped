@@ -31,36 +31,68 @@ h1,h2{font-size:clamp(1.9rem,6.4vw,3.4rem);line-height:.98;letter-spacing:-.055e
 p,h2+div,form{margin-top:16px}
 p,.muted{color:var(--muted);line-height:1.45}
 .stat{display:block;color:#94baff;margin:.1em 0;font-weight:750;font-size:clamp(2.1rem,9vw,4.6rem);line-height:.95;letter-spacing:-.07em}
-button,input,a.download{font:inherit}
-button,a.download{background:#1a2236;color:#ededed;border:1px solid #475579;border-radius:9px;padding:8px 13px;cursor:pointer;text-decoration:none}
+button,select{font:inherit}
+button{background:#1a2236;color:#ededed;border:1px solid #475579;border-radius:9px;padding:8px 13px;cursor:pointer;text-decoration:none}
 button:disabled{opacity:.4;cursor:default}
-button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid #a9c9ff;outline-offset:3px}
-.action,a.download{background:#3a83f7;color:#071225;border-color:#6ca2f9;font-weight:700;display:inline-block}
+button:focus-visible,select:focus-visible{outline:2px solid #a9c9ff;outline-offset:3px}
+.action{background:#3a83f7;color:#071225;border-color:#6ca2f9;font-weight:700;display:inline-block}
 .cover .action{margin-top:20px}
-input{min-width:0;width:130px;background:#121827;color:#ededed;border:1px solid #475579;border-radius:9px;padding:8px}
 .rank{list-style:none;padding:0;margin:18px 0 0;display:grid;gap:10px;font-size:.91rem}
 .rank li{display:grid;gap:5px}
 .rank .row{display:flex;justify-content:space-between;gap:10px;overflow-wrap:anywhere}
 .track{height:5px;background:#242b3c;border-radius:9px}
 .fill{height:100%;background:#79aaff;border-radius:9px}
-.calendar{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:16px 0}
-.month{display:grid;grid-template-columns:repeat(7,1fr);gap:2px}
+.calendar{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px 12px;margin:16px 0}
+.month{min-width:0;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:2px;align-content:start}
 .month b{grid-column:1/-1;font:500 .67rem ui-monospace,monospace;color:#d6def2}
-.cell{aspect-ratio:1;background:#1d2639;border-radius:2px}
+.cell,.blank{width:100%;min-width:0;min-height:0;aspect-ratio:1;align-self:start}
+.cell{background:#1d2639;border-radius:2px}
 .cell.active{background:#79aaff}
-canvas{display:block;width:auto;height:clamp(175px,34svh,305px);max-width:100%;margin:16px auto;border-radius:8px}
-.card-actions{display:flex;justify-content:center;flex-wrap:wrap;gap:8px}
+@media(max-width:440px){.calendar{grid-template-columns:repeat(3,minmax(0,1fr));gap:11px 9px}}
+.header-actions{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.header-actions button{font-size:.75rem;padding:7px 9px}
+#share-recap{margin-top:18px}
+dialog{box-sizing:border-box;width:min(100% - 24px,780px);max-height:calc(100% - 24px);max-height:calc(100dvh - 24px);padding:18px;border:1px solid var(--line);border-radius:14px;background:#111521;color:#ededed;overflow:auto}
+dialog::backdrop{background:#000b}
+dialog h2{font-size:1.45rem;letter-spacing:-.03em}
+dialog form{margin:0}
+.export-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px;align-items:start;margin-top:16px}
+.export-preview{display:block;justify-self:center;width:min(100%,270px);height:auto;aspect-ratio:9/16;border-radius:8px}
+.export-fields{display:grid;gap:10px;min-width:0}
+.export-fields label{display:grid;gap:3px;font-size:.85rem}
+.export-fields p{margin:0;font-size:.82rem}
+select{min-width:0;width:100%;background:#1a2236;color:#ededed;border:1px solid #475579;border-radius:8px;padding:8px}
+@media(max-width:520px){
+  .export-grid{grid-template-columns:minmax(110px, .8fr) minmax(0,1.2fr);gap:10px}
+  .export-fields button{padding:7px 5px;font-size:.81rem}
+}
+@media(max-width:345px){.export-grid{grid-template-columns:minmax(0,1fr)}
+  .export-preview{width:min(100%,150px)}}
 footer{font-size:.83rem}.count{color:var(--muted);font-variant-numeric:tabular-nums}
 blockquote{overflow-wrap:anywhere;margin:16px 0;padding:12px;border-left:2px solid var(--blue);background:#121827;font:1rem/1.45 ui-monospace,monospace}
 </style>
 </head>
 <body>
 <div class="story">
-<header><div class="brand">Codex Wrapped</div><button type="button" id="sound" aria-pressed="false">Sound off</button></header>
+<header><div class="brand">Codex Wrapped</div><div class="header-actions">
+<button type="button" id="sound" aria-pressed="false">Sound off</button>
+<button type="button" id="open-export">Export images</button></div></header>
 <div class="progress" id="progress" aria-hidden="true"></div>
 <main class="panel" id="panel" aria-live="polite"><noscript>Enable JavaScript to view your recap.</noscript></main>
 <footer><button type="button" id="back">Back</button><span class="count" id="count"></span><button type="button" id="next">Next</button></footer>
 </div>
+<dialog id="story-export" aria-labelledby="export-title">
+<header><h2 id="export-title">Export Story images</h2><form method="dialog"><button>Close</button></form></header>
+<div class="export-grid">
+<canvas class="export-preview" width="1080" height="1920" role="img" aria-label="Preview of the selected Story image"></canvas>
+<div class="export-fields">
+<label>Image<select aria-label="Image"></select></label>
+<label>Color<select id="theme"></select></label>
+<button id="download-one" type="button">Download this PNG</button>
+<button id="download-all" type="button" class="action">Download all PNGs (ZIP)</button>
+<p>1080 × 1920 px · 9:16</p>
+<p id="export-status" role="status"></p>
+</div></div></dialog>
 <script id="data" type="application/json">__WRAPPED_DATA__</script>
 <script>__WRAPPED_PLAYER__</script>
 </body>

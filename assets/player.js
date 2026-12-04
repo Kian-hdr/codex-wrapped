@@ -21,7 +21,6 @@ const activeRange = report.coverage.firstDay && report.coverage.lastDay
   ? `${formatDate(report.coverage.firstDay)} to ${formatDate(report.coverage.lastDay)}` : '';
 const slides = [];
 let current = 0;
-let cardTheme = 0;
 
 function slide(label, content, options = {}) {
   slides.push({ label, content, ...options });
@@ -32,7 +31,7 @@ function metric(value, label) {
 }
 
 function ranking(items) {
-  return `<ol class="rank">${items.slice(0, 5).map(item => `<li>
+  return `<ol class="rank">${items.map(item => `<li>
     <div class="row"><span>${esc(item.name)}</span><span>${fmt.format(item.count)}</span></div>
     <div class="track" aria-hidden="true"><div class="fill" style="width:${Math.round(100 * item.count / items[0].count)}%"></div></div>
   </li>`).join('')}</ol>`;
@@ -47,7 +46,9 @@ function calendar() {
       const iso = new Date(Date.UTC(report.year, month, i + 1)).toISOString().slice(0, 10);
       return `<span class="cell${report.heat[iso] ? ' active' : ''}"></span>`;
     });
-    return `<div class="month"><b>${months.format(first)}</b>${'<span></span>'.repeat(first.getUTCDay())}${cells.join('')}</div>`;
+    const leading = first.getUTCDay();
+    const blank = count => '<span class="blank"></span>'.repeat(count);
+    return `<div class="month"><b>${months.format(first)}</b>${blank(leading)}${cells.join('')}${blank(42 - leading - days)}</div>`;
   }).join('')}</div>`;
 }
 
@@ -74,28 +75,24 @@ if (totals.activeDays) slide('Activity', () => `
   <h2>${metric(fmt.format(totals.activeDays), 'days with a prompt')}</h2>
   ${calendar()}<p>Longest streak: ${fmt.format(totals.longestStreak)} days. Recorded prompt dates: ${activeRange}.</p>`);
 
-if (totals.prompts) slide('Quick quiz', () => `
-  <h2>How many prompts did you send?</h2>
-  <form id="quiz"><input id="guess" aria-label="Your guess" type="number" inputmode="numeric" min="0" step="1" required>
-  <button type="submit" class="action">Reveal</button></form>
-  <p id="reveal" role="status">Take a guess.</p>`, { theme: 'accent' });
-
 slide('Your year', () => `
   <h2>${metric(fmt.format(totals.prompts), 'recorded prompts')}</h2>
-  <p>${fmt.format(totals.sessions)} sessions${totals.activeMinutes ? ` and about ${active} of recorded turn activity. Overlapping turns count once.` : '.'}</p>`);
+  <p>${fmt.format(totals.sessions)} sessions · ${fmt.format(totals.tokens)} recorded tokens</p>
+  ${totals.activeMinutes ? `<p>About ${active} of recorded turn activity. Overlapping turns count once.</p>` : ''}`);
 
 if (topModel) slide('Top model', () => `
   <h2>${esc(topModel.name)}</h2><p>${Math.round(100 * topModel.count / totals.modelTurns)}% of turns with a recorded model.</p>
-  ${ranking(report.models)}`, { theme: 'accent' });
+  ${ranking(report.models)}
+  ${totals.turnsWithoutModel ? `<p>${fmt.format(totals.turnsWithoutModel)} turns have no model label in the local logs.</p>` : ''}`, { theme: 'accent' });
 
 if (report.tools.length) slide('Toolbox', () => `
-  <h2>${metric(fmt.format(totals.toolCalls), 'recorded tool calls')}</h2>${ranking(report.tools)}`);
+  <h2>${metric(fmt.format(totals.toolCalls), 'recorded tool calls')}</h2>${ranking(report.tools.slice(0, 8))}`);
 
 if (report.skills.length) slide('Skills you mentioned', () => `
-  <h2>On repeat</h2><p>Counts reflect explicit skill mentions in your prompts.</p>${ranking(report.skills)}`);
+  <h2>On repeat</h2><p>Counts reflect explicit skill mentions in your prompts.</p>${ranking(report.skills.slice(0, 8))}`);
 
 if (report.projects?.length) slide('Project folders', () => `
-  <h2>Where you worked</h2><p>Ranked by recorded prompts.</p>${ranking(report.projects)}`);
+  <h2>Where you worked</h2><p>Ranked by recorded prompts.</p>${ranking(report.projects.slice(0, 8))}`);
 
 if (report.biggestDay) slide('Your Codex clock', () => {
   const peak = report.clock.indexOf(Math.max(...report.clock));
@@ -107,88 +104,23 @@ if (report.biggestDay) slide('Your Codex clock', () => {
 });
 
 if (totals.tokens) slide('Token usage', () => `
-  <h2>${metric(compact.format(totals.tokens), 'recorded tokens')}</h2>
-  <p>${compact.format(totals.inputTokens)} input · ${compact.format(totals.outputTokens)} output ·
-  ${compact.format(totals.cachedTokens)} cached input. Cached input is included in the input total.</p>`);
+  <h2>${metric(fmt.format(totals.tokens), 'total recorded tokens')}</h2>
+  <p>${compact.format(totals.inputTokens)} input · ${compact.format(totals.outputTokens)} output</p>
+  <p>${compact.format(totals.cachedTokens)} cached input · ${compact.format(totals.reasoningTokens)} reasoning output.
+  These are included in their respective totals.</p>
+  <p>Usage recorded in ${fmt.format(totals.tokenSessions)} of ${fmt.format(totals.sessions)} sessions.</p>`);
 
 const [personality, trait] = workStyle();
 slide('Your Codex style', () => `<h2>${esc(personality)}</h2><p>${esc(trait)}</p>`, { theme: 'accent' });
 
-const themes = [
-  ['Midnight blue', '#0a1021', '#a6c7ff'],
-  ['Violet', '#17102d', '#d2baef'],
-  ['Evergreen', '#071d19', '#96e2c6'],
-  ['Graphite', '#171717', '#e3e3e3'],
-];
-slide('Summary card', () => `
-  <h2>Take your year with you.</h2><canvas width="1080" height="1920" id="card" role="img" aria-label="Codex Wrapped summary card"></canvas>
-  <div class="card-actions"><button type="button" id="theme">Color: ${themes[cardTheme][0]}</button>
-  <button type="button" id="download" class="action">Save PNG</button></div>
+const exportDialog = document.querySelector('#story-export');
+const exportsList = storyCards(report, personality, fmt, active, formatDate);
+const openExports = bindStoryExport(exportDialog, exportsList, report);
+document.querySelector('#open-export').onclick = openExports;
+slide('Share your recap', () => `
+  <h2>Your year, ready to share.</h2><p>${exportsList.length} portrait PNGs with your recap already laid out.</p>
+  <button id="share-recap" type="button" class="action">Export images</button>
   ${report.scan.malformed || report.scan.unreadable ? '<p>Some local records could not be read. Totals reflect the available data.</p>' : ''}`);
-
-function drawCard(canvas) {
-  const ctx = canvas.getContext('2d');
-  const [, background, accent] = themes[cardTheme];
-  const gradient = ctx.createLinearGradient(0, 0, 1080, 1620);
-  gradient.addColorStop(0, background);
-  gradient.addColorStop(1, '#050608');
-  ctx.fillStyle = gradient;
-  ctx.fillRect(0, 0, 1080, 1920);
-  ctx.strokeStyle = accent;
-  ctx.globalAlpha = .15;
-  for (let x = 0; x < 1080; x += 72) {
-    ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, 560); ctx.stroke();
-  }
-  ctx.globalAlpha = 1;
-  ctx.fillStyle = accent;
-  ctx.font = '600 40px ui-monospace, monospace';
-  ctx.fillText(`›_  CODEX WRAPPED${report.demo ? ' / SAMPLE DATA' : ''}`, 80, 160, 920);
-  ctx.fillStyle = '#ededed';
-  ctx.font = '750 200px system-ui, sans-serif';
-  ctx.fillText(String(report.year), 70, 425);
-  ctx.font = '700 80px system-ui, sans-serif';
-  ctx.fillText(personality, 80, 610, 920);
-  const stats = [
-    [fmt.format(totals.prompts), 'Recorded prompts'], [fmt.format(totals.activeDays), 'Active days'],
-    [fmt.format(totals.sessions), 'Sessions'], totals.activeMinutes ? [active, 'Recorded turn activity'] :
-      [fmt.format(totals.toolCalls), 'Recorded tool calls'],
-  ];
-  stats.forEach(([value, label], index) => {
-    const y = 830 + 202 * index;
-    ctx.strokeStyle = '#434956';
-    ctx.beginPath(); ctx.moveTo(80, y - 85); ctx.lineTo(1000, y - 85); ctx.stroke();
-    ctx.fillStyle = accent;
-    ctx.font = '700 104px system-ui, sans-serif';
-    ctx.fillText(value, 80, y + 35, 920);
-    ctx.fillStyle = '#d0d4df';
-    ctx.font = '45px system-ui, sans-serif';
-    ctx.fillText(label, 80, y + 103, 920);
-  });
-  ctx.fillStyle = accent;
-  ctx.font = '40px ui-monospace, monospace';
-  ctx.fillText('$codex-wrapped', 80, 1780);
-}
-
-function enableCard() {
-  const canvas = panel.querySelector('#card');
-  if (!canvas) return;
-  drawCard(canvas);
-  const theme = panel.querySelector('#theme');
-  theme.onclick = () => {
-    cardTheme = (cardTheme + 1) % themes.length;
-    theme.textContent = 'Color: ' + themes[cardTheme][0];
-    drawCard(canvas);
-  };
-  panel.querySelector('#download').onclick = () => canvas.toBlob(blob => {
-    if (!blob) return;
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.download = `codex-wrapped-${report.year}${report.demo ? '-demo' : ''}.png`;
-    link.href = url;
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 30_000);
-  });
-}
 
 function show(index) {
   current = Math.max(0, Math.min(slides.length - 1, index));
@@ -200,14 +132,8 @@ function show(index) {
   back.disabled = current === 0;
   next.textContent = current === slides.length - 1 ? 'Restart' : 'Next';
   panel.querySelector('#start')?.addEventListener('click', () => { show(1); next.focus(); });
-  panel.querySelector('#quiz')?.addEventListener('submit', event => {
-    event.preventDefault();
-    const guessed = Number(panel.querySelector('#guess').value);
-    const result = guessed === totals.prompts ? 'Exactly right.' : 'You sent ' + fmt.format(totals.prompts) + ' prompts.';
-    panel.querySelector('#reveal').textContent = result;
-  });
+  panel.querySelector('#share-recap')?.addEventListener('click', openExports);
   Music.setEnergy(current === 0 ? 1 : Math.min(4, 1 + Math.floor(current / 2)));
-  enableCard();
 }
 
 progress.replaceChildren(...slides.map(() => document.createElement('span')));
@@ -223,7 +149,7 @@ document.addEventListener('visibilitychange', () => {
   else if (sound.getAttribute('aria-pressed') === 'true') Music.resume();
 });
 document.addEventListener('keydown', event => {
-  if (event.altKey || event.metaKey || event.ctrlKey || event.target?.matches?.('input, textarea')) return;
+  if (exportDialog.open || event.altKey || event.metaKey || event.ctrlKey || event.target?.matches?.('input, textarea, select')) return;
   if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
     event.preventDefault();
     show(current + (event.key === 'ArrowLeft' ? -1 : 1));

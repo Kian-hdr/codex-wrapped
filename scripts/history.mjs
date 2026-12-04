@@ -23,7 +23,7 @@ function add(map, key, n = 1) {
 
 function rank(map) {
   return [...map].sort(([a, x], [b, y]) => y - x || a.localeCompare(b))
-    .slice(0, 8).map(([name, count]) => ({ name, count }));
+    .map(([name, count]) => ({ name, count }));
 }
 
 function textContent(content) {
@@ -95,9 +95,10 @@ async function readSession(file, from, to, details) {
   let meta = {}, turnId, serial = 0, priorUsage, malformed = 0;
   const turns = new Map(), prompts = [], legacyPrompts = [], responses = [];
   const tools = new Map(), legacyTools = new Map(), usage = new Map(), legacyUsage = [];
+  const modernUsageTurns = new Set();
   const inYear = ms => ms >= from && ms < to;
   const items = new Set(), calls = new Set();
-  let hasItems = false, hasUsageRecords = false;
+  let firstUsageRecord = Infinity;
   const getTurn = (id) => {
     if (!id) return undefined;
     if (!turns.has(id)) turns.set(id, { id, start: Infinity, end: -Infinity });
@@ -127,13 +128,17 @@ async function readSession(file, from, to, details) {
       if (row.type === 'turn_context') {
         turnId = p.turn_id || turnId || ('turn-' + ++serial);
         const turn = getTurn(turnId);
+        turn.contextAt = Math.min(turn.contextAt ?? Infinity, ms);
         turn.model = cleanLabel(p.model) || turn.model;
         turn.cwd = details && typeof p.cwd === 'string' ? p.cwd : turn.cwd;
         continue;
       }
       if (row.type === 'token_usage_record') {
-        hasUsageRecords = true;
-        if (inYear(ms) && p.usage && p.response_id) usage.set(p.response_id, usageNumbers(p.usage));
+        if (p.usage && p.response_id) {
+          firstUsageRecord = Math.min(firstUsageRecord, ms);
+          if (p.turn_id) modernUsageTurns.add(p.turn_id);
+          if (inYear(ms)) usage.set(p.response_id, usageNumbers(p.usage));
+        }
         continue;
       }
       if (row.type === 'response_item' && inYear(ms)) {
@@ -152,13 +157,13 @@ async function readSession(file, from, to, details) {
         const turn = getTurn(turnId);
         turn.start = Math.min(turn.start, Number.isFinite(p.started_at) ? p.started_at * 1000 : ms);
         turn.trigger = p.turn_attribution?.turn_trigger;
+        turn.model = cleanLabel(p.model) || turn.model;
       }
       const turn = getTurn(p.turn_id || turnId);
       if (['task_complete', 'turn_complete', 'turn_aborted'].includes(p.type) && turn) {
         turn.end = Math.max(turn.end, Number.isFinite(p.completed_at) ? p.completed_at * 1000 : ms);
       }
       if (p.type === 'item_completed' && p.item) {
-        hasItems = true;
         const item = p.item;
         if (item.id && items.has(item.id)) continue;
         if (item.id) items.add(item.id);
@@ -175,8 +180,10 @@ async function readSession(file, from, to, details) {
       }
       if (p.type === 'token_count' && p.info?.total_token_usage) {
         const total = usageNumbers(p.info.total_token_usage);
-        if (inYear(ms)) legacyUsage.push(total.map((n, i) => n >= (priorUsage?.[i] || 0)
-          ? n - (priorUsage?.[i] || 0) : n));
+        if (inYear(ms)) {
+          const values = total.map((n, i) => n >= (priorUsage?.[i] || 0) ? n - (priorUsage?.[i] || 0) : n);
+          legacyUsage.push({ ms, id: turn?.id, values });
+        }
         priorUsage = total;
       }
     }
@@ -184,15 +191,21 @@ async function readSession(file, from, to, details) {
     reader.close();
     input.destroy();
   }
-  // The paginated format mirrors many events in response items. Use one representation.
-  const recordedPrompts = (hasItems && (meta.history_mode === 'paginated' || prompts.length)) ? prompts
-    : legacyPrompts.length ? legacyPrompts : responses;
+  // A single rollout may persist one turn canonically and another as response items.
+  // Select the best available representation per turn, never sum mirrored events.
+  const canonicalTurnIds = new Set(prompts.map(prompt => prompt.id).filter(Boolean));
+  const fromLegacy = legacyPrompts.filter(prompt => prompt.id ? !canonicalTurnIds.has(prompt.id) : !prompts.length);
+  const eventTurnIds = new Set([...canonicalTurnIds, ...fromLegacy.map(prompt => prompt.id).filter(Boolean)]);
+  const events = [...prompts, ...fromLegacy];
+  const fromResponses = responses.filter(prompt => prompt.id ? !eventTurnIds.has(prompt.id) : !events.length);
+  const recordedPrompts = [...events, ...fromResponses];
+  const earlierUsage = legacyUsage.filter(record => record.ms < firstUsageRecord && !modernUsageTurns.has(record.id));
   return {
     id: meta.session_id || meta.id || (path.basename(file).match(/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/i)?.[0] ?? file),
     prompts: recordedPrompts.filter(p => !automatedTurns.has(turns.get(p.id)?.trigger)),
     turns, malformed, cwd: details ? meta.cwd : undefined,
     tools: legacyTools.size ? legacyTools : tools,
-    usage: hasUsageRecords ? [...usage.values()] : legacyUsage,
+    usage: [...earlierUsage.map(record => record.values), ...usage.values()],
   };
 }
 
@@ -222,61 +235,72 @@ function longestStreak(days) {
   return longest;
 }
 
-export async function summarize(home, year, details) {
+export async function summarize(homes, year, details) {
   const from = new Date(year, 0, 1).getTime(), to = new Date(year + 1, 0, 1).getTime();
   const totals = { sessions: 0, prompts: 0, activeDays: 0, activeMinutes: 0, longestStreak: 0,
     toolCalls: 0, tokens: 0, inputTokens: 0, outputTokens: 0, cachedTokens: 0,
-    reasoningTokens: 0, modelTurns: 0 };
+    reasoningTokens: 0, modelTurns: 0, turnsWithoutModel: 0, tokenSessions: 0 };
   const models = new Map(), tools = new Map(), skills = new Map(), projects = new Map(), heat = new Map();
   const clock = Array(24).fill(0), seen = new Set(), intervals = [];
   const scan = { files: 0, unreadable: 0, malformed: 0, duplicateSessions: 0 };
   let firstPrompt;
-  for (const dir of ['sessions', 'archived_sessions']) {
-    for await (const file of files(path.join(home, dir))) {
-      scan.files++;
-      let data;
-      try { data = await readSession(file, from, to, details); }
-      catch (error) {
-        if (error.code === 'ENOENT' || error.code === 'EACCES' || error.code === 'EPERM') {
-          scan.unreadable++;
-          continue;
+  for (const home of new Set([homes].flat())) {
+    for (const dir of ['sessions', 'archived_sessions']) {
+      for await (const file of files(path.join(home, dir))) {
+        scan.files++;
+        let data;
+        try { data = await readSession(file, from, to, details); }
+        catch (error) {
+          if (error.code === 'ENOENT' || error.code === 'EACCES' || error.code === 'EPERM') {
+            scan.unreadable++;
+            continue;
+          }
+          throw error;
         }
-        throw error;
-      }
-      if (!data.id) continue;
-      if (seen.has(data.id)) { scan.duplicateSessions++; continue; }
-      seen.add(data.id);
-      scan.malformed += data.malformed;
-      if (!(data.prompts.length || data.tools.size || data.usage.some(row => row[0]))) continue;
-      totals.sessions++;
-      for (const p of data.prompts) {
-        totals.prompts++;
-        add(heat, dayKey(p.ms));
-        clock[new Date(p.ms).getHours()]++;
-        for (const skill of p.skills) add(skills, skill);
-        if (details && p.text && (!firstPrompt || p.ms < firstPrompt.ms)) firstPrompt = p;
-        const project = data.turns.get(p.id)?.cwd || data.cwd;
-        if (details && project) add(projects, path.basename(project) || '(root)');
-      }
-      for (const turn of data.turns.values()) {
-        if (turn.end >= from && turn.start < to && turn.end > turn.start) {
-          intervals.push([Math.max(turn.start, from), Math.min(turn.end, to)]);
+        if (!data.id) continue;
+        if (seen.has(data.id)) { scan.duplicateSessions++; continue; }
+        seen.add(data.id);
+        scan.malformed += data.malformed;
+        const recordedTurns = [...data.turns.values()].filter(turn => {
+          const at = Math.min(turn.start, turn.contextAt ?? Infinity);
+          return at >= from && at < to;
+        });
+        if (!(data.prompts.length || data.tools.size || data.usage.some(row => row[0]) || recordedTurns.length)) continue;
+        totals.sessions++;
+        for (const p of data.prompts) {
+          totals.prompts++;
+          add(heat, dayKey(p.ms));
+          clock[new Date(p.ms).getHours()]++;
+          for (const skill of p.skills) add(skills, skill);
+          if (details && p.text && (!firstPrompt || p.ms < firstPrompt.ms)) firstPrompt = p;
+          const project = data.turns.get(p.id)?.cwd || data.cwd;
+          if (details && project) add(projects, path.basename(project) || '(root)');
         }
-        if (turn.model && turn.start >= from && turn.start < to) {
-          add(models, turn.model);
-          totals.modelTurns++;
+        for (const turn of data.turns.values()) {
+          if (turn.end >= from && turn.start < to && turn.end > turn.start) {
+            intervals.push([Math.max(turn.start, from), Math.min(turn.end, to)]);
+          }
         }
-      }
-      for (const [tool, count] of data.tools) {
-        add(tools, tool, count);
-        totals.toolCalls += count;
-      }
-      for (const [total, input, output, cached, reasoning] of data.usage) {
-        totals.tokens += total;
-        totals.inputTokens += input;
-        totals.outputTokens += output;
-        totals.cachedTokens += cached;
-        totals.reasoningTokens += reasoning;
+        for (const turn of recordedTurns) {
+          if (turn.model) {
+            add(models, turn.model);
+            totals.modelTurns++;
+          } else {
+            totals.turnsWithoutModel++;
+          }
+        }
+        if (data.usage.some(row => row[0])) totals.tokenSessions++;
+        for (const [tool, count] of data.tools) {
+          add(tools, tool, count);
+          totals.toolCalls += count;
+        }
+        for (const [total, input, output, cached, reasoning] of data.usage) {
+          totals.tokens += total;
+          totals.inputTokens += input;
+          totals.outputTokens += output;
+          totals.cachedTokens += cached;
+          totals.reasoningTokens += reasoning;
+        }
       }
     }
   }
