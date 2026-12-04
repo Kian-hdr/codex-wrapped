@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<title>Codex Wrapped</title>
+<style>
+:root{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#ededed;background:#000;--blue:#3a83f7;--muted:#a5a9b4;--line:#282c37}
+*{box-sizing:border-box}body{margin:0;min-height:100svh;display:grid;place-items:center;padding:clamp(10px,3vw,32px)}
+.story{width:min(100%,580px);display:grid;gap:10px}
+header,footer{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.brand{font-size:.83rem;font-weight:650;letter-spacing:.02em}
+.brand::before{content:"›_";font:700 1rem ui-monospace,monospace;color:#79aaff;margin-right:.6em}
+.progress{display:flex;gap:4px}
+.progress span{flex:1;height:3px;background:#272a32;border-radius:4px}
+.progress .past{background:#79aaff}
+.progress .current{background:#ededed}
+.panel{position:relative;min-height:clamp(380px,68svh,650px);overflow:hidden;border:1px solid var(--line);border-radius:20px;background:#080b13;display:grid;align-items:center}
+.panel.cover{background:radial-gradient(ellipse at 80% 5%,#1b3c8c,transparent 60%),radial-gradient(ellipse at 4% 100%,#0f2958,transparent 60%),#080b13}
+.panel.accent{background:radial-gradient(ellipse at 95% 12%,#222760,transparent 60%),#090b17}
+.panel:before{content:"";position:absolute;inset:0;background:linear-gradient(#a2b8f70b 1px,transparent 1px),linear-gradient(90deg,#a2b8f70b 1px,transparent 1px);background-size:30px 30px;mask-image:linear-gradient(180deg,#000,transparent 90%);pointer-events:none}
+article{position:relative;padding:clamp(18px,6vw,51px);animation:arrive .3s ease-out}
+@keyframes arrive{from{transform:translateY(6px);opacity:.5}to{transform:none;opacity:1}}
+@media(prefers-reduced-motion:reduce){article{animation:none}}
+h1,h2,p{margin:0}
+h1,h2{font-size:clamp(1.9rem,6.4vw,3.4rem);line-height:.98;letter-spacing:-.055em;overflow-wrap:anywhere}
+.cover h1{font-size:clamp(3rem,11vw,6rem)}
+.kicker{color:#a9c9ff;letter-spacing:.1em;text-transform:uppercase;font:650 .75rem ui-monospace,monospace;margin-bottom:14px}
+p,h2+div,form{margin-top:16px}
+p,.muted{color:var(--muted);line-height:1.45}
+.stat{display:block;color:#94baff;margin:.1em 0;font-weight:750;font-size:clamp(2.1rem,9vw,4.6rem);line-height:.95;letter-spacing:-.07em}
+button,input,a.download{font:inherit}
+button,a.download{background:#1a2236;color:#ededed;border:1px solid #475579;border-radius:9px;padding:8px 13px;cursor:pointer;text-decoration:none}
+button:disabled{opacity:.4;cursor:default}
+button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid #a9c9ff;outline-offset:3px}
+.action,a.download{background:#3a83f7;color:#071225;border-color:#6ca2f9;font-weight:700;display:inline-block}
+.cover .action{margin-top:20px}
+input{min-width:0;width:130px;background:#121827;color:#ededed;border:1px solid #475579;border-radius:9px;padding:8px}
+.rank{list-style:none;padding:0;margin:18px 0 0;display:grid;gap:10px;font-size:.91rem}
+.rank li{display:grid;gap:5px}
+.rank .row{display:flex;justify-content:space-between;gap:10px;overflow-wrap:anywhere}
+.track{height:5px;background:#242b3c;border-radius:9px}
+.fill{height:100%;background:#79aaff;border-radius:9px}
+.calendar{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:16px 0}
+.month{display:grid;grid-template-columns:repeat(7,1fr);gap:2px}
+.month b{grid-column:1/-1;font:500 .67rem ui-monospace,monospace;color:#d6def2}
+.cell{aspect-ratio:1;background:#1d2639;border-radius:2px}
+.cell.active{background:#79aaff}
+canvas{display:block;width:auto;height:clamp(175px,34svh,305px);max-width:100%;margin:16px auto;border-radius:8px}
+.card-actions{display:flex;justify-content:center;flex-wrap:wrap;gap:8px}
+footer{font-size:.83rem}.count{color:var(--muted);font-variant-numeric:tabular-nums}
+blockquote{overflow-wrap:anywhere;margin:16px 0;padding:12px;border-left:2px solid var(--blue);background:#121827;font:1rem/1.45 ui-monospace,monospace}
+</style>
+</head>
+<body>
+<div class="story">
+<header><div class="brand">Codex Wrapped</div><button type="button" id="sound" aria-pressed="false">Sound off</button></header>
+<div class="progress" id="progress" aria-hidden="true"></div>
+<main class="panel" id="panel" aria-live="polite"><noscript>Enable JavaScript to view your recap.</noscript></main>
+<footer><button type="button" id="back">Back</button><span class="count" id="count"></span><button type="button" id="next">Next</button></footer>
+</div>
+<script id="data" type="application/json">__WRAPPED_DATA__</script>
+<script>__WRAPPED_PLAYER__</script>
+</body>
+</html>
